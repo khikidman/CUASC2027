@@ -13,7 +13,7 @@ _rectified = vpi.Image((256, 256), vpi.Format.U8)
 
 """Load template matching files on CPU"""
 def _load_templates() -> list[np.ndarray]:
-    directory = Path("Numbers")
+    directory = Path("../Numbers")
     files = sorted(
         [f for f in directory.iterdir() if f.is_file() and f.suffix.lower() == ".jpg"]
     )
