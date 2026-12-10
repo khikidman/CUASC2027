@@ -7,7 +7,7 @@ from vpi_without_cuda import return_points
 
 img = cv.imread("../Media/test_hard.jpg")
 img = cv.resize(img, (1920, 1920), interpolation=cv.INTER_LINEAR)
-model = YOLO("best.pt")
+model = YOLO("best.engine")
 
 with vpi.Backend.CUDA:
     vpi_frame = vpi.asimage(np.ascontiguousarray(img), vpi.Format.RGB8)

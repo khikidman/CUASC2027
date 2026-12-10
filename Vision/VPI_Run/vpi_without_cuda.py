@@ -37,6 +37,8 @@ def _load_cnn() -> torch.fx.GraphModule:
 TODO: Optimize CNN (and YOLO)
 """
 cnn = _load_cnn()
+test_input = torch.zeros((1, 1, 94, 80), dtype=torch.float32).to(device)
+cnn(test_input)  # Warmup to avoid first-call overhead
 
 """Find Squares Algo"""
 def _extract_corners(polygon: np.ndarray, shape: tuple[int, ...]) -> np.ndarray | None:
@@ -129,12 +131,12 @@ def _analyze_squares(vpi_rectified: vpi.Image, padding: int = 10) -> tuple[str, 
     return axis, number_side
 
 
-def _retrieve_numbers(vpi_rectified: vpi.Image) -> np.ndarray:
+def _retrieve_numbers(vpi_rectified: vpi.Image) -> torch.Tensor:
     axis, number_side = _analyze_squares(vpi_rectified)
 
     with vpi_rectified.rlock_cuda() as cuda_buf:
         # Zero-copy (256, 256) uint8 tensor on GPU
-        img = torch.as_tensor(cuda_buf, device="cuda")
+        img = torch.as_tensor(cuda_buf, device=device)
 
         if axis == "horizontal":
             if number_side == "right":
@@ -152,7 +154,7 @@ def _retrieve_numbers(vpi_rectified: vpi.Image) -> np.ndarray:
         # Final crop: y in [74, 168) -> h=94, x in [40, 120) -> w=80
         num_patch = half[74:168, 40:120]
 
-    return num_patch.cpu().numpy()
+    return num_patch.unsqueeze(0).unsqueeze(0).float().div_(255.0)  # (1, 1, 94, 80) normalized tensor
 
 
 """Classification with CPU template matching"""
@@ -193,13 +195,12 @@ def return_points(results, vpi_image: vpi.Image, scale_factor: int) -> str:
             centroid = np.mean(corners, axis=0)  # (x, y) in pixels
             vpi_rectified = _rectify_target(vpi_image, corners)
             num_img = _retrieve_numbers(vpi_rectified)
-            num, conf = _template_match(num_img)
+            num, conf = -1, 0
             mod = "Tem"
 
             if conf < 0.85:
-                num_tensor = TF.to_tensor(num_img).unsqueeze(0).to(device)
                 with torch.inference_mode():
-                    cnn_output = cnn(num_tensor)
+                    cnn_output = cnn(num_img)
                     probs = torch.softmax(cnn_output, dim=1)
                     cnn_conf, cnn_num = torch.max(probs, dim=1)
                     if cnn_conf.item() > conf:
@@ -212,5 +213,4 @@ def return_points(results, vpi_image: vpi.Image, scale_factor: int) -> str:
                 continue
 
             res = f"Number: {num}\nPixel coordinates: {centroid}\nModel: {mod}\nConfidence: {conf:.4f}\n\n"
-            print(f"Number: {num}\nPixel coordinates: {centroid}\nModel: {mod}\nConfidence: {conf:.4f}\n\n")
-            return res
+            print(res)
