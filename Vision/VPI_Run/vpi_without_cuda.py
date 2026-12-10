@@ -9,7 +9,7 @@ import vpi
 
 device = ("cuda")
 
-_rectified = vpi.Image((256, 256), vpi.Format.U8, flags=vpi.Backend.CUDA)
+_rectified = vpi.Image((256, 256), vpi.Format.U8)
 
 """Load template matching files on CPU"""
 def _load_templates() -> list[np.ndarray]:
