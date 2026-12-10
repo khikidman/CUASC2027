@@ -9,8 +9,10 @@ img = cv.imread("../Media/test_hard.jpg")
 img = cv.resize(img, (1920, 1920), interpolation=cv.INTER_LINEAR)
 model = YOLO("best.pt")
 
-vpi_frame = vpi.asimage(np.ascontiguousarray(img), vpi.Format.RGB8)
-vpi_image_input = vpi_frame.rescale((640, 640), interp=vpi.Interp.LINEAR, backend=vpi.Backend.CUDA)
+with vpi.Backend.CUDA:
+    vpi_frame = vpi.asimage(np.ascontiguousarray(img), vpi.Format.RGB8)
+    vpi_image_input = vpi_frame.rescale((640, 640), interp=vpi.Interp.LINEAR, backend=vpi.Backend.CUDA)
+    
 results = None
 with vpi_image_input.rlock_cuda() as cuda_buffer:
     # Zero-copy wrap into a PyTorch GPU tensor (Shape: H, W, C)

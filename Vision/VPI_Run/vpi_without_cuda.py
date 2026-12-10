@@ -85,10 +85,11 @@ def _rectify_target(vpi_image: vpi.Image, corners: np.ndarray) -> vpi.Image:
     H = cv.getPerspectiveTransform(corners.astype(np.float32), destination)
     with vpi.Backend.CUDA:
         vpi_image.perspwarp(
-            H,
+            H.astype(np.float32),
             out=_rectified,
             interp=vpi.Interp.LINEAR,
             border=vpi.Border.ZERO,
+            backend=vpi.Backend.CUDA,
         )
     
     return _rectified
