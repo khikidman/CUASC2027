@@ -6,6 +6,75 @@ import torch
 import torchvision.transforms.functional as TF
 from ultralytics import YOLO
 import vpi
+import tensorrt as trt
+import time
+
+class TensorRTInfer:
+    def __init__(self, engine_path):
+        self.logger = trt.Logger(trt.Logger.WARNING)
+        self.runtime = trt.Runtime(self.logger)
+
+        # 1. Load and deserialize the engine
+        with open(engine_path, "rb") as f:
+            self.engine = self.runtime.deserialize_cuda_engine(f.read())
+
+        self.context = self.engine.create_execution_context()
+        self.stream = torch.cuda.Stream()
+
+        # 2. Identify input and output tensor names
+        self.inputs = []
+        self.outputs = []
+        for i in range(self.engine.num_io_tensors):
+            name = self.engine.get_tensor_name(i)
+            if self.engine.get_tensor_mode(name) == trt.TensorIOMode.INPUT:
+                self.inputs.append(name)
+            else:
+                self.outputs.append(name)
+
+    def infer(self, input_tensor):
+        input_name = self.inputs[0]
+        # Set input shape (required if engine uses dynamic shapes, safe for static too)
+        self.context.set_input_shape(input_name, tuple(input_tensor.shape))
+        self.context.set_tensor_address(input_name, input_tensor.data_ptr())
+
+        # Allocate output GPU tensors based on context's resolved shapes
+        output_tensors = {}
+        for out_name in self.outputs:
+            out_shape = tuple(self.context.get_tensor_shape(out_name))
+            out_dtype = trt.nptype(self.engine.get_tensor_dtype(out_name))
+            # Map numpy dtype to torch dtype
+            torch_dtype = torch.from_numpy(np.empty(0, dtype=out_dtype)).dtype
+
+            out_tensor = torch.empty(
+                out_shape, dtype=torch_dtype, device="cuda"
+            )
+            output_tensors[out_name] = out_tensor
+            self.context.set_tensor_address(out_name, out_tensor.data_ptr())
+
+        # 3. Run asynchronous inference on the CUDA stream
+        self.context.execute_async_v3(stream_handle=self.stream.cuda_stream)
+        self.stream.synchronize()
+
+        # Return outputs as NumPy arrays on CPU
+        return output_tensors
+
+
+# --- Usage Example ---
+trt_model = TensorRTInfer("cnn_model.engine")
+
+# Dummy preprocessed image: (Batch=1, Channels=1, Height=94, Width=80)
+dummy_image = np.random.randn(1, 1, 94, 80).astype(np.float32)
+
+input_tensor = (
+    torch.from_numpy(np.ascontiguousarray(dummy_image))
+    .cuda()
+    .contiguous()
+)
+
+
+results = trt_model.infer(input_tensor)['output']
+print(results)
+
 
 device = ("cuda")
 
@@ -192,6 +261,7 @@ def return_points(results, vpi_image: vpi.Image, scale_factor: int) -> str:
             if corners is None:
                 continue
 
+            start = time.perf_counter()
             centroid = np.mean(corners, axis=0)  # (x, y) in pixels
             vpi_rectified = _rectify_target(vpi_image, corners)
             num_img = _retrieve_numbers(vpi_rectified)
@@ -200,7 +270,7 @@ def return_points(results, vpi_image: vpi.Image, scale_factor: int) -> str:
 
             if conf < 0.85:
                 with torch.inference_mode():
-                    cnn_output = cnn(num_img)
+                    cnn_output = trt_model.infer(num_img)['output']
                     probs = torch.softmax(cnn_output, dim=1)
                     cnn_conf, cnn_num = torch.max(probs, dim=1)
                     if cnn_conf.item() > conf:
@@ -213,4 +283,5 @@ def return_points(results, vpi_image: vpi.Image, scale_factor: int) -> str:
                 continue
 
             res = f"Number: {num}\nPixel coordinates: {centroid}\nModel: {mod}\nConfidence: {conf:.4f}\n\n"
+            print(f"Time taken for detection: {(time.perf_counter() - start):.4f} seconds")
             print(res)
