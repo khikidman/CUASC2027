@@ -85,11 +85,11 @@ def _rectify_target(vpi_image: vpi.Image, corners: np.ndarray) -> vpi.Image:
     with vpi.Backend.CUDA:
         vpi_image.perspwarp(
             H,
-            out=_rectified,
+            size=(256, 256),
             interp=vpi.Interp.LINEAR,
             border=vpi.Border.ZERO,
         )
-        return _rectified
+    return vpi_image
 
 
 """Display Numbers from Square Algo"""
