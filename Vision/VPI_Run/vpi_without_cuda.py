@@ -132,38 +132,27 @@ def _analyze_squares(vpi_rectified: vpi.Image, padding: int = 10) -> tuple[str, 
 def _retrieve_numbers(vpi_rectified: vpi.Image) -> np.ndarray:
     axis, number_side = _analyze_squares(vpi_rectified)
 
-    with vpi.Backend.CUDA:
+    with vpi_rectified.rlock_cuda() as cuda_buf:
+        # Zero-copy (256, 256) uint8 tensor on GPU
+        img = torch.as_tensor(cuda_buf, device="cuda")
+
         if axis == "horizontal":
-            # Zero-copy 128x256 ROI view via vpi.RectangleI(x, y, width, height)
-            rect = (
-                vpi.RectangleI(128, 0, 128, 256)
-                if number_side == "right"
-                else vpi.RectangleI(0, 0, 128, 256)
-            )
-            vpi_half = vpi_rectified.view(rect)
-            if number_side == "left":
-                vpi_half = vpi_half.image_flip(vpi.Flip.BOTH)
+            if number_side == "right":
+                half = img[:, 128:256]
+            else:
+                half = torch.flip(img[:, 0:128], dims=(0, 1))
         else:
-            # Zero-copy 256x128 ROI view via vpi.RectangleI(x, y, width, height)
-            rect = (
-                vpi.RectangleI(0, 128, 256, 128)
-                if number_side == "bottom"
-                else vpi.RectangleI(0, 0, 256, 128)
-            )
-            vpi_half = vpi_rectified.view(rect)
-            xform = ROT90_CW_XFORM if number_side == "top" else ROT90_CCW_XFORM
-            vpi_half = vpi_half.perspwarp(
-                xform,
-                size=(128, 256),
-                interp=vpi.Interp.NEAREST,
-                border=vpi.Border.ZERO,
-            )
+            if number_side == "top":
+                # 90-degree clockwise: (128, 256) -> (256, 128)
+                half = torch.rot90(img[0:128, :], k=-1, dims=(0, 1))
+            else:
+                # 90-degree counter-clockwise: (128, 256) -> (256, 128)
+                half = torch.rot90(img[128:256, :], k=1, dims=(0, 1))
 
-        # Zero-copy final crop: x in [40, 120) -> w=80, y in [74, 168) -> h=94
-        vpi_num = vpi_half.view(vpi.RectangleI(40, 74, 80, 94))
+        # Final crop: y in [74, 168) -> h=94, x in [40, 120) -> w=80
+        num_patch = half[74:168, 40:120]
 
-    # Synchronize and copy the 94x80 patch to a contiguous CPU NumPy array
-    return np.ascontiguousarray(vpi_num.cpu())
+    return num_patch.cpu().numpy()
 
 
 """Classification with CPU template matching"""
