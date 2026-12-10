@@ -9,7 +9,7 @@ import vpi
 
 device = ("cuda")
 
-_rectified = vpi.Image((256, 256), vpi.Format.U8)
+_rectified = vpi.Image((256, 256), vpi.Format.U8, backends=vpi.Backend.CUDA)
 
 """Load template matching files on CPU"""
 def _load_templates() -> list[np.ndarray]:
@@ -85,11 +85,11 @@ def _rectify_target(vpi_image: vpi.Image, corners: np.ndarray) -> vpi.Image:
     with vpi.Backend.CUDA:
         vpi_image.perspwarp(
             H,
-            size=(256, 256),
+            out=_rectified,
             interp=vpi.Interp.LINEAR,
             border=vpi.Border.ZERO,
         )
-    return vpi_image
+        return _rectified
 
 
 """Display Numbers from Square Algo"""
