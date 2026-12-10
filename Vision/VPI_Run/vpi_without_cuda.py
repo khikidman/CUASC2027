@@ -98,16 +98,9 @@ ROT90_CCW_XFORM = np.array(
     [[0.0, 1.0, 0.0], [-1.0, 0.0, 255.0], [0.0, 0.0, 1.0]], dtype=np.float32
 )
 
-"""Load CNN"""
-def _load_cnn() -> torch.fx.GraphModule: 
-    exported_program = torch.export.load("team_air_gcp_localization_protoype.pt2")
-    return exported_program.module()
 """
 TODO: Optimize CNN (and YOLO)
 """
-cnn = _load_cnn()
-test_input = torch.zeros((1, 1, 94, 80), dtype=torch.float32).to(device)
-cnn(test_input)  # Warmup to avoid first-call overhead
 
 """Find Squares Algo"""
 def _extract_corners(polygon: np.ndarray, shape: tuple[int, ...]) -> np.ndarray | None:
