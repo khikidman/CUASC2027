@@ -70,14 +70,9 @@ input_tensor = (
     .cuda()
     .contiguous()
 )
-
-
 results = trt_model.infer(input_tensor)['output']
-print(results)
-
 
 device = ("cuda")
-
 np_warped = np.zeros((256, 256), dtype=np.uint8)
 _rectified = vpi.asimage(np_warped)
 
@@ -89,14 +84,6 @@ def _load_templates() -> list[np.ndarray]:
     )
     return [cv.imread(str(entry))[:, :, 1] for entry in files]
 templates = _load_templates()
-
-# Exact 3x3 affine matrices for 90-degree rotations of a 256x128 (W x H) image -> 128x256
-ROT90_CW_XFORM = np.array(
-    [[0.0, -1.0, 127.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], dtype=np.float32
-)
-ROT90_CCW_XFORM = np.array(
-    [[0.0, 1.0, 0.0], [-1.0, 0.0, 255.0], [0.0, 0.0, 1.0]], dtype=np.float32
-)
 
 """
 TODO: Optimize CNN (and YOLO)
@@ -216,7 +203,16 @@ def _retrieve_numbers(vpi_rectified: vpi.Image) -> torch.Tensor:
         # Final crop: y in [74, 168) -> h=94, x in [40, 120) -> w=80
         num_patch = half[74:168, 40:120]
 
-    return num_patch.unsqueeze(0).unsqueeze(0).float().div_(255.0)  # (1, 1, 94, 80) normalized tensor
+        cnn_input = (
+            num_patch.contiguous()
+            .unsqueeze(0)
+            .unsqueeze(0)
+            .to(dtype=torch.float32)
+            .div_(255.0)
+        )
+        torch.cuda.current_stream().synchronize()
+
+        return cnn_input  # (1, 1, 94, 80) normalized tensor
 
 
 """Classification with CPU template matching"""
